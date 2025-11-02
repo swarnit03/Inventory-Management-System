@@ -1,0 +1,192 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Product Inventory Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>📦 Product Inventory Dashboard</h1>
+
+    <!-- Dashboard Cards -->
+    <div class="dashboard-cards">
+        <div class="card">
+            <h3>Total Products</h3>
+            <p id="total-products">0</p>
+        </div>
+        <div class="card">
+            <h3>Total Value</h3>
+            <p id="total-value">₹0</p>
+        </div>
+        <div class="card">
+            <button id="add-product-btn">➕ Add Product</button>
+        </div>
+    </div>
+
+    <!-- Search -->
+    <div class="search-section">
+        <input type="text" id="search" placeholder="Search products...">
+        <button onclick="resetAndLoad()">Search</button>
+    </div>
+
+    <!-- Product Table -->
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Category</th>
+                <th>Description</th>
+                <th>Price</th>
+                <th>Stock</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="product-table"></tbody>
+    </table>
+
+    <!-- Pagination -->
+    <div class="pagination">
+        <button id="prev" onclick="prevPage()">⬅️ Prev</button>
+        <span id="page-info"></span>
+        <button id="next" onclick="nextPage()">Next ➡️</button>
+    </div>
+
+    <!-- Modal for Add/Edit Product -->
+    <div id="product-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" id="close-modal">&times;</span>
+            <h2 id="form-title">Add Product</h2>
+            <form id="product-form">
+                <input type="text" id="category" placeholder="Category" required>
+                <textarea id="description" placeholder="Description"></textarea>
+                <input type="number" id="price" placeholder="Price" required>
+                <input type="number" id="stockQuantity" placeholder="Stock Quantity" required>
+                <button type="submit">Save</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const apiBase = "http://localhost:5000/api/products"; // Adjust backend port
+        let page = 1;
+        let pageSize = 10;
+        let total = 0;
+
+        // Load products
+        async function loadProducts() {
+            const search = document.getElementById("search").value;
+            const res = await fetch(`${apiBase}?search=${search}&page=${page}&pageSize=${pageSize}`);
+            const result = await res.json();
+            total = parseInt(res.headers.get("X-Total-Count")) || 0;
+
+            const products = result.data;
+            const tbody = document.getElementById("product-table");
+            tbody.innerHTML = "";
+
+            let totalValue = 0;
+            products.forEach(p => {
+                totalValue += p.price * p.stockQuantity;
+                const row = `
+          <tr>
+            <td>${p.name}</td>
+            <td>${p.category}</td>
+            <td>${p.description || ''}</td>
+            <td>₹${p.price}</td>
+            <td>${p.stockQuantity}</td>
+            <td>
+              <button onclick="openEditModal(${p.id})">✏️ Edit</button>
+              <button onclick="softDelete(${p.id})">🗑️ Delete</button>
+            </td>
+          </tr>`;
+                tbody.innerHTML += row;
+            });
+
+            document.getElementById("total-products").innerText = total;
+            document.getElementById("total-value").innerText = `₹${totalValue}`;
+
+            updatePagination();
+        }
+
+        // Pagination
+        function updatePagination() {
+            const pageInfo = document.getElementById("page-info");
+            const totalPages = Math.ceil(total / pageSize);
+            pageInfo.textContent = `Page ${page} of ${totalPages || 1}`;
+
+            document.getElementById("prev").disabled = page <= 1;
+            document.getElementById("next").disabled = page >= totalPages;
+        }
+
+        function nextPage() { page++; loadProducts(); }
+        function prevPage() { if (page > 1) { page--; loadProducts(); } }
+        function resetAndLoad() { page = 1; loadProducts(); }
+
+        // Soft Delete
+        async function softDelete(id) {
+            if (!confirm("Delete this product?")) return;
+            await fetch(`${apiBase}/search?search=${id}`, { method: "DELETE" }); // Soft delete via search
+            loadProducts();
+        }
+
+        // Modal Handling
+        const modal = document.getElementById("product-modal");
+        const addBtn = document.getElementById("add-product-btn");
+        const closeBtn = document.getElementById("close-modal");
+
+        addBtn.onclick = () => openAddModal();
+        closeBtn.onclick = () => modal.style.display = "none";
+        window.onclick = e => { if (e.target == modal) modal.style.display = "none"; }
+
+        function openAddModal() {
+            document.getElementById("form-title").innerText = "Add Product";
+            document.getElementById("product-form").reset();
+            document.getElementById("product-id").value = "";
+            modal.style.display = "block";
+        }
+
+        async function openEditModal(id) {
+            const res = await fetch(`${apiBase}/getById`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id })
+            });
+            const result = await res.json();
+            const p = result.data;
+
+            document.getElementById("form-title").innerText = "Edit Product";
+            document.getElementById("product-id").value = p.id;
+            document.getElementById("name").value = p.name;
+            document.getElementById("category").value = p.category;
+            document.getElementById("description").value = p.description || "";
+            document.getElementById("price").value = p.price;
+            document.getElementById("stockQuantity").value = p.stockQuantity;
+
+            modal.style.display = "block";
+        }
+
+        // Form Submit
+        document.getElementById("product-form").onsubmit = async e => {
+            e.preventDefault();
+            const id = document.getElementById("product-id").value;
+            const data = {
+                name: document.getElementById("name").value,
+                category: document.getElementById("category").value,
+                description: document.getElementById("description").value,
+                price: parseFloat(document.getElementById("price").value),
+                stockQuantity: parseInt(document.getElementById("stockQuantity").value)
+            };
+
+            if (id) {
+                await fetch(`${apiBase}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+            } else {
+                await fetch(apiBase, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+            }
+
+            modal.style.display = "none";
+            loadProducts();
+        };
+
+        loadProducts();
+    </script>
+</body>
+</html>
